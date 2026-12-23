@@ -10,6 +10,6 @@ services:
       - {key: PYTHON_VERSION, value: 3.12.8}
       - {key: JWT_SECRET, generateValue: true}
       - {key: DATABASE_URL, sync: false}
-      - {key: GROQ_API_KEY, sync: false}
-      - {key: GROQ_MODEL, value: openai/gpt-oss-120b}
+      - {key: GEMINI_API_KEY, sync: false}
+      - {key: GEMINI_MODEL, value: gemini-flash-lite-latest}
       - {key: FRONTEND_ORIGIN, sync: false}

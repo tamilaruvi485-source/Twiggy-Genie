@@ -160,6 +160,6 @@ function App() {
     <main>{page === 'signup' ? <Auth signup key="s" /> : page === 'login' ? <Auth key="l" />
       : page && token ? pages[page] || <p>Page not found</p> : page ? <Auth />
       : <section className="card"><h1>Tell Genie what you’re craving</h1><p>Order food in your own words, within your diet, allergies and budget. Nothing is ordered until you confirm.</p>
-        <a href={token ? '#chat' : '#signup'}>Start ordering →</a></section>}</main></>
+        <a href={token ? '#chat' : '#signup'}>Start ordering →</a></section>}</main><footer>Developed by Tamilaruvi.S</footer></>
 }
 createRoot(document.getElementById('root')).render(<App />)

@@ -4,7 +4,7 @@ flowchart LR
   U[React + Vite on Vercel] -->|REST and SSE| A[FastAPI on Render]
   X[External MCP client] -->|Streamable HTTP + bearer| M[/mcp/]
   A --> G[Genie agent] -->|user's token| M
-  G --> L[Groq LLM]
+  G --> L[Gemini LLM]
   M --> S[services.py: all rules]
   A --> S
   S --> D[(PostgreSQL)]

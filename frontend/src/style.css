@@ -7,3 +7,4 @@ input,select{width:100%;padding:10px;border:1px solid #d9c3b3;border-radius:8px;
 button{background:#c2410c;color:#fff;border:0;border-radius:8px;padding:9px 14px;font:inherit}button:disabled{opacity:.5}.link{background:none;color:#c2410c;padding:0}
 .row{display:flex;justify-content:space-between;gap:8px;margin:8px 0}.msg{white-space:pre-wrap;padding:10px;border-radius:10px;background:#f6ede6}.user{background:#ffe4d1;margin-left:15%}
 .trace{font-size:13px;color:#7a5a47;overflow-wrap:anywhere}.note{color:#9a3412;font-weight:600}
+footer{text-align:center;padding:16px;color:#7a5a47;font-size:14px}

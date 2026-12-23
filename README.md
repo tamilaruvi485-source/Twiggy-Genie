@@ -2,7 +2,7 @@
 Order food from any AI assistant over MCP. 
 
 **Problem:** order food from any AI assistant within diet, allergy, budget and delivery limits, never without confirmation.
-**Stack:** React + Vite, FastAPI, SQLAlchemy, PostgreSQL (SQLite locally), MCP Python SDK 1.x, Groq. See ARCHITECTURE.md.
+**Stack:** React + Vite, FastAPI, SQLAlchemy, PostgreSQL (SQLite locally), MCP Python SDK 1.x, Gemini. See ARCHITECTURE.md.
 
 ## Setup
     cp .env.example .env          # reference only; export the values in your shell
@@ -18,11 +18,11 @@ On Codespaces, make port 8000 public, set VITE_API_URL to its URL and FRONTEND_O
 ## Tests and evaluation
     cd backend && python -m pytest -q
     TEST_DATABASE_URL=postgresql://... python -m pytest -q   # use an EMPTY database: tests drop all tables
-    python -m scripts.evaluate 40                            # server running, GROQ_API_KEY set; writes EVALUATION.md
+    python -m scripts.evaluate 40                            # server running, GEMINI_API_KEY set; writes EVALUATION.md
 
 ## Deploy
 1. Neon: create a database and copy its connection string.
-2. Render: New > Blueprint > this repo (render.yaml). Set DATABASE_URL, GROQ_API_KEY, FRONTEND_ORIGIN.
+2. Render: New > Blueprint > this repo (render.yaml). Set DATABASE_URL, GEMINI_API_KEY, FRONTEND_ORIGIN.
 3. Vercel: import the repo, root directory `frontend`, set VITE_API_URL to the Render URL.
 4. Put the Vercel URL in Render's FRONTEND_ORIGIN and redeploy.
 5. Sign up a dummy test account (demo@example.com) and list its password here.
@@ -57,11 +57,11 @@ The profile budget blocks previews by default. After the user approves a higher 
 
 ## Genie chat (POST /api/chat/stream streams it)
 POST /api/chat {"message": "..."} with a bearer token returns reply, tool_calls, preview, order, awaiting_confirmation (and error). DELETE /api/chat starts a new chat.
-Genie reaches data only through /mcp. place_order is hidden from the LLM: code calls it only when the next message after a preview is "yes" or "confirm". Order previews and results are written by code. Set GROQ_API_KEY.
+Genie reaches data only through /mcp. place_order is hidden from the LLM: code calls it only when the next message after a preview is "yes" or "confirm". Order previews and results are written by code. Set GEMINI_API_KEY.
 
 ## Status
 Verified locally: 43 tests on SQLite and PostgreSQL 16 (LLM mocked); frontend build; phone-width browser run of signup, profile, menu, cart, order, cancel, logout.
-Not verified: live Groq, live evaluation (no results yet), deployment, Cursor, Claude Desktop.
+Not verified: live Gemini, live evaluation (no results yet), deployment, Cursor, Claude Desktop.
 
 ## AI usage log
 Claude generated the code, tests and documents. Record your own checks and fixes here.
