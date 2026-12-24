@@ -12,6 +12,13 @@ function useLoad(path, deps = []) {
 const Note = ({ text }) => text ? <p className="note" role="status">{text}</p> : null
 const act = (fn, note) => async () => { try { await fn() } catch (e) { note(e.message) } }
 
+function Password({ value, onChange }) {
+  const [show, setShow] = useState(false)
+  return <label>Password (8+ characters)<span className="pw">
+    <input type={show ? 'text' : 'password'} required minLength="8" value={value} onChange={onChange} autoComplete={show ? 'off' : 'current-password'} />
+    <button type="button" className="eye" onClick={() => setShow(!show)} aria-label={show ? 'Hide password' : 'Show password'}>{show ? '🐵' : '🙈'}</button></span></label>
+}
+
 function Auth({ signup }) {
   const [f, set] = useState({ email: '', password: '' }), [msg, note] = useState('')
   const submit = async e => {
@@ -22,13 +29,14 @@ function Auth({ signup }) {
     } catch (e) { note(e.message) }
   }
   return <form onSubmit={submit} className="card">
-    <h2>{signup ? 'Create account' : 'Log in'}</h2>
+    <h2>{signup ? '🍽️ Create account' : '👋 Welcome back'}</h2>
     <label>Email<input type="email" required value={f.email} onChange={e => set({ ...f, email: e.target.value })} /></label>
-    <label>Password (8+ characters)<input type="password" required minLength="8" value={f.password} onChange={e => set({ ...f, password: e.target.value })} /></label>
+    <Password value={f.password} onChange={e => set({ ...f, password: e.target.value })} />
     <button>{signup ? 'Sign up' : 'Log in'}</button><Note text={msg} />
   </form>
 }
 
+const EMOJI = { 'South Indian': '🥞', Chinese: '🥡', 'Street Food': '🌮', Healthy: '🥗', 'North Indian': '🍛', Seafood: '🦐', Biryani: '🍚', Desserts: '🍰' }
 const ALLERGENS = ['dairy', 'egg', 'gluten', 'peanut', 'shellfish', 'soy', 'tree_nut']
 function Profile() {
   const [data, , error] = useLoad('/api/profile'), [f, set] = useState(null), [msg, note] = useState('')
@@ -100,8 +108,10 @@ function Chat() {
     setBusy(false); setVersion(v => v + 1)
   }
   return <div className="split"><section className="card">
-    <h2>Genie</h2>
-    {log.length === 0 && <p>Try: “spicy veg food under 300”.</p>}
+    <h2>🧞 Genie</h2>
+    {log.length === 0 && <div><p className="hint">Ask in English, Tanglish or Hinglish. Try:</p>
+      <div className="chips">{['spicy veg food under 300', 'biryani venum', 'dosa kaattu 200 ku kela', 'show my cart'].map(t =>
+        <button key={t} type="button" className="chip" disabled={busy} onClick={() => send(t)}>{t}</button>)}</div></div>}
     {log.map((m, i) => <p key={i} className={'msg ' + m.role}>{m.content || '…'}</p>)}
     {tools.length > 0 && <p className="trace">Tools: {tools.join(' → ')}</p>}
     {waiting && <button disabled={busy} onClick={() => send('yes')}>Yes, confirm</button>}
@@ -122,14 +132,14 @@ function Restaurants() {
       : <input type={k.includes('_') ? 'number' : 'text'} min="0" step="any" value={f[k]} onChange={e => setF({ ...f, [k]: e.target.value })} />}</label>)}
     <button>Search</button></form>
     <Note text={error} />{!list && !error && <p>Loading…</p>}{list?.length === 0 && <p>No matches. Check your city in Profile.</p>}
-    {list?.map(r => <a className="card" key={r.restaurant_id} href={'#menu/' + r.restaurant_id}><b>{r.name}</b><br />{r.cuisine} · {r.city} · ★{r.rating} · {r.eta_min} min</a>)}</section>
+    {list?.map(r => <a className="card place" key={r.restaurant_id} href={'#menu/' + r.restaurant_id}><span className="emoji">{EMOJI[r.cuisine] || '🍽️'}</span><span><b>{r.name}</b><br />{r.cuisine} · {r.city} · ★{r.rating} · {r.eta_min} min</span></a>)}</section>
 }
 
 function Menu({ id }) {
   const [m, , error] = useLoad(`/api/restaurants/${id}/menu`), [msg, note] = useState(''), [version, setVersion] = useState(0)
   if (!m) return <p>{error || 'Loading…'}</p>
   return <div className="split"><section><h2>{m.name}</h2><p>{m.is_open ? 'Open' : 'Closed: not taking orders'}</p>
-    {m.dishes.map(d => <div className="card" key={d.dish_id}><b>{d.name}</b> · ₹{d.price}
+    {m.dishes.map(d => <div className="card" key={d.dish_id}><span className={'dot ' + d.veg_type} title={d.veg_type} /> <b>{d.name}</b> · ₹{d.price}
       <p>{d.veg_type}{d.jain_friendly && ' · Jain'} · spice {d.spice_level} · allergens: {d.allergens.join(', ') || 'none listed'} · {d.eta_min} min</p>
       <button disabled={!m.is_open} onClick={act(async () => {
         const cart = await api('/api/cart'), have = cart.items.find(i => i.dish_id === d.dish_id)?.quantity || 0
@@ -148,18 +158,39 @@ function Orders() {
       {o.can_cancel && <button onClick={act(async () => { await api(`/api/orders/${o.order_id}/cancel`, 'POST'); load() }, note)}>Cancel order</button>}</div>)}</section>
 }
 
+function Admin() {
+  const [s, load, error] = useLoad('/api/admin/stats')
+  useEffect(() => { const t = setInterval(load, 15000); return () => clearInterval(t) }, [])
+  if (!s) return <p>{error || 'Loading…'}</p>
+  const max = Math.max(1, ...s.daily.map(d => d.logins + d.signups))
+  const tile = (label, value) => <div className="tile" key={label}><b>{value}</b><span>{label}</span></div>
+  return <section><h2>📊 Admin dashboard</h2><p className="hint">Updates every 15 seconds. Days are in IST.</p>
+    <div className="tiles">{tile('Total users', s.total_users)}{tile('Active today', s.today.active_users)}{tile('Logins today', s.today.logins)}
+      {tile('Sign-ups today', s.today.signups)}{tile('Active (7 days)', s.active_users_7d)}{tile('Orders today', s.today.orders)}
+      {tile('Orders total', s.orders.total)}{tile('Revenue ₹', s.orders.revenue)}</div>
+    <div className="card"><h3>Last 7 days</h3>
+      {s.daily.map(d => <div className="bar" key={d.date}><span>{d.date}</span>
+        <i style={{ width: `${((d.logins + d.signups) / max) * 100}%` }} /><em>{d.logins} logins · {d.signups} sign-ups · {d.orders} orders</em></div>)}</div>
+    <div className="card"><h3>Orders by status</h3>{Object.keys(s.orders.by_status).length === 0 && <p>No orders yet.</p>}
+      {Object.entries(s.orders.by_status).map(([k, v]) => <div className="row" key={k}><span>{k.replaceAll('_', ' ')}</span><b>{v}</b></div>)}</div></section>
+}
+
 function App() {
   const [hash, set] = useState(location.hash)
   useEffect(() => { const f = () => set(location.hash); addEventListener('hashchange', f); return () => removeEventListener('hashchange', f) }, [])
-  const [page, id] = hash.slice(1).split('/'), token = session.get()
-  const pages = { chat: <Chat />, restaurants: <Restaurants />, menu: <Menu key={id} id={id} />, cart: <Cart />, orders: <Orders />, profile: <Profile /> }
+  const [page, id] = hash.slice(1).split('/'), token = session.get(), [admin, setAdmin] = useState(false)
+  useEffect(() => { if (token) api('/api/admin/me').then(r => setAdmin(r.is_admin)).catch(() => setAdmin(false)); else setAdmin(false) }, [token])
+  const pages = { chat: <Chat />, restaurants: <Restaurants />, menu: <Menu key={id} id={id} />, cart: <Cart />, orders: <Orders />, profile: <Profile />, admin: admin ? <Admin /> : <p>Admins only.</p> }
   const logout = async () => { try { await api('/api/auth/logout', 'POST') } finally { session.clear(); location.hash = '' } }
-  return <><nav><a href="#">Twiggy Genie</a>{token
-    ? <>{['chat', 'restaurants', 'cart', 'orders', 'profile'].map(p => <a key={p} href={'#' + p}>{p}</a>)}<button className="link" onClick={logout}>Log out</button></>
+  return <><nav><a href="#" className="brand">🍽️ Twiggy Genie</a>{token
+    ? <>{['chat', 'restaurants', 'cart', 'orders', 'profile', ...(admin ? ['admin'] : [])].map(p => <a key={p} href={'#' + p} className={page === p ? 'on' : ''}>{p}</a>)}<button className="link" onClick={logout}>Log out</button></>
     : <><a href="#login">Log in</a><a href="#signup">Sign up</a></>}</nav>
     <main>{page === 'signup' ? <Auth signup key="s" /> : page === 'login' ? <Auth key="l" />
       : page && token ? pages[page] || <p>Page not found</p> : page ? <Auth />
-      : <section className="card"><h1>Tell Genie what you’re craving</h1><p>Order food in your own words, within your diet, allergies and budget. Nothing is ordered until you confirm.</p>
-        <a href={token ? '#chat' : '#signup'}>Start ordering →</a></section>}</main><footer>Developed by Tamilaruvi.S</footer></>
+      : <section className="hero"><span className="big">🍛🥘🍚</span><h1>Tell Genie what you’re craving</h1>
+        <p>Order food in your own words, in English, Tanglish or Hinglish. Your diet, allergies and budget are always respected, and nothing is ordered until you confirm.</p>
+        <a className="cta" href={token ? '#chat' : '#signup'}>Start ordering →</a>
+        <div className="chips"><span className="chip">🥗 Diet safe</span><span className="chip">🥜 Allergen checked</span><span className="chip">✅ You confirm</span><span className="chip">🔌 Works over MCP</span></div></section>}</main>
+    <footer>Developed by Tamilaruvi.S</footer></>
 }
 createRoot(document.getElementById('root')).render(<App />)

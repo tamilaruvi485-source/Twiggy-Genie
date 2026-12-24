@@ -74,3 +74,10 @@ class ChatState(Base):
     __tablename__ = "chat_states"
     user_id: Mapped[int] = col(ForeignKey("users.id"), primary_key=True)
     data: Mapped[dict] = col(JSON)
+
+class LoginEvent(Base):
+    __tablename__ = "login_events"
+    id: Mapped[int] = col(primary_key=True)
+    user_id: Mapped[int] = col(ForeignKey("users.id"))
+    kind: Mapped[str]  # signup | login
+    at: Mapped[float]

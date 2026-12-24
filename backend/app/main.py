@@ -1,4 +1,6 @@
 import asyncio, json, logging, os, time
+from collections import Counter
+from datetime import datetime, timedelta, timezone
 from contextlib import asynccontextmanager
 from typing import Literal
 import jwt
@@ -8,9 +10,9 @@ from fastapi import FastAPI, Depends, Header, Query
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import select, func
 from .db import Base, engine, Session
-from .models import User, Order, ChatState
+from .models import User, Order, ChatState, Restaurant, LoginEvent
 from . import agent, services as s
 from .mcp_server import build
 
@@ -68,6 +70,21 @@ def save(db, user):
     db.add(user); db.commit()
     return token(user)
 
+def record(db, user, kind):
+    """Keep one row per signup or login so the admin page can count daily use."""
+    db.add(LoginEvent(user_id=user.id, kind=kind, at=time.time())); db.commit()
+
+ADMIN_EMAIL = os.getenv("ADMIN_EMAIL", "").strip().lower()
+IST = timezone(timedelta(hours=5, minutes=30))
+
+def is_admin(user):
+    return bool(ADMIN_EMAIL) and (user.email or "") == ADMIN_EMAIL
+
+def admin_user(user=Depends(current_user)):
+    if not is_admin(user):
+        raise s.Rejected("FORBIDDEN", "Admins only", 403)
+    return user
+
 @app.get("/health")
 def health(): return {"status": "ok"}
 
@@ -76,7 +93,10 @@ def register(body: Credentials, db=Depends(get_db)):
     email = body.email.lower()
     if db.scalar(select(User).where(User.email == email)):
         raise s.Rejected("EMAIL_TAKEN", "Email already registered")
-    return save(db, User(email=email, password_hash=hasher.hash(body.password)))
+    user = User(email=email, password_hash=hasher.hash(body.password))
+    out = save(db, user)
+    record(db, user, "signup")
+    return out
 
 @app.post("/api/auth/login")
 def login(body: Credentials, db=Depends(get_db)):
@@ -85,6 +105,7 @@ def login(body: Credentials, db=Depends(get_db)):
         hasher.verify(user.password_hash if user else "", body.password)
     except (VerificationError, ValueError):
         raise s.Rejected("BAD_LOGIN", "Wrong email or password", 401)
+    record(db, user, "login")
     return token(user)
 
 @app.post("/api/auth/logout")
@@ -154,9 +175,21 @@ async def simulator():
 @asynccontextmanager
 async def lifespan(_):
     async with mcp.session_manager.run():
+        seeding = asyncio.create_task(asyncio.to_thread(seed_if_empty))
         task = asyncio.create_task(simulator())
         yield
         task.cancel()
+
+def seed_if_empty():
+    """Load the official dataset on first start when the database has no restaurants."""
+    try:
+        with Session() as db:
+            empty = db.scalar(select(Restaurant.id).limit(1)) is None
+        if empty:
+            from scripts.import_dataset import run
+            logging.info("Seeded %d restaurants and %d dishes", *run())
+    except Exception:
+        logging.exception("dataset seeding failed")
 
 app.router.lifespan_context = lifespan
 
@@ -196,6 +229,32 @@ class Profile(BaseModel):
 
 def profile_of(u):
     return {"email": u.email, **{k: getattr(u, k) for k in Profile.model_fields}}
+
+@app.get("/api/admin/me")
+def admin_me(user=Depends(current_user)):
+    return {"is_admin": is_admin(user)}
+
+@app.get("/api/admin/stats")
+def admin_stats(admin=Depends(admin_user), db=Depends(get_db)):
+    today = datetime.now(IST).date()
+    days = [today - timedelta(days=i) for i in range(6, -1, -1)]
+    def key(ts): return datetime.fromtimestamp(ts, IST).date()
+    since = datetime(days[0].year, days[0].month, days[0].day, tzinfo=IST).timestamp()
+    events = db.execute(select(LoginEvent.user_id, LoginEvent.kind, LoginEvent.at).where(LoginEvent.at >= since)).all()
+    orders = db.execute(select(Order.status, Order.total, Order.created_at)).all()
+    def count(rows, d, kind=None):
+        return sum(1 for r in rows if key(r[-1]) == d and (kind is None or r[1] == kind))
+    active = lambda ds: len({e[0] for e in events if key(e[2]) in ds})
+    return {
+        "total_users": db.scalar(select(func.count()).select_from(User).where(User.email.is_not(None))),
+        "today": {"logins": count(events, today, "login"), "signups": count(events, today, "signup"),
+                  "active_users": active({today}), "orders": sum(1 for o in orders if key(o[2]) == today)},
+        "active_users_7d": active(set(days)),
+        "orders": {"total": len(orders), "revenue": round(sum(o[1] for o in orders if o[0] != "CANCELLED"), 2),
+                   "by_status": dict(Counter(o[0] for o in orders))},
+        "daily": [{"date": d.strftime("%d %b"), "logins": count(events, d, "login"), "signups": count(events, d, "signup"),
+                   "orders": sum(1 for o in orders if key(o[2]) == d)} for d in days],
+    }
 
 @app.get("/api/profile")
 def get_profile(user=Depends(current_user)):
