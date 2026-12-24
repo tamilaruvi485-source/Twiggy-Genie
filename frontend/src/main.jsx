@@ -29,7 +29,7 @@ function Auth({ signup }) {
     } catch (e) { note(e.message) }
   }
   return <form onSubmit={submit} className="card">
-    <h2>{signup ? '🍽️ Create account' : '👋 Welcome back'}</h2>
+    <h2>{signup ? '🧞 Create account' : '👋 Welcome back'}</h2>
     <label>Email<input type="email" required value={f.email} onChange={e => set({ ...f, email: e.target.value })} /></label>
     <Password value={f.password} onChange={e => set({ ...f, password: e.target.value })} />
     <button>{signup ? 'Sign up' : 'Log in'}</button><Note text={msg} />
@@ -132,7 +132,7 @@ function Restaurants() {
       : <input type={k.includes('_') ? 'number' : 'text'} min="0" step="any" value={f[k]} onChange={e => setF({ ...f, [k]: e.target.value })} />}</label>)}
     <button>Search</button></form>
     <Note text={error} />{!list && !error && <p>Loading…</p>}{list?.length === 0 && <p>No matches. Check your city in Profile.</p>}
-    {list?.map(r => <a className="card place" key={r.restaurant_id} href={'#menu/' + r.restaurant_id}><span className="emoji">{EMOJI[r.cuisine] || '🍽️'}</span><span><b>{r.name}</b><br />{r.cuisine} · {r.city} · ★{r.rating} · {r.eta_min} min</span></a>)}</section>
+    {list?.map(r => <a className="card place" key={r.restaurant_id} href={'#menu/' + r.restaurant_id}><span className="emoji">{EMOJI[r.cuisine] || '🧞'}</span><span><b>{r.name}</b><br />{r.cuisine} · {r.city} · ★{r.rating} · {r.eta_min} min</span></a>)}</section>
 }
 
 function Menu({ id }) {
@@ -182,7 +182,7 @@ function App() {
   useEffect(() => { if (token) api('/api/admin/me').then(r => setAdmin(r.is_admin)).catch(() => setAdmin(false)); else setAdmin(false) }, [token])
   const pages = { chat: <Chat />, restaurants: <Restaurants />, menu: <Menu key={id} id={id} />, cart: <Cart />, orders: <Orders />, profile: <Profile />, admin: admin ? <Admin /> : <p>Admins only.</p> }
   const logout = async () => { try { await api('/api/auth/logout', 'POST') } finally { session.clear(); location.hash = '' } }
-  return <><nav><a href="#" className="brand">🍽️ Twiggy Genie</a>{token
+  return <><nav><a href="#" className="brand">🧞 Twiggy Genie</a>{token
     ? <>{['chat', 'restaurants', 'cart', 'orders', 'profile', ...(admin ? ['admin'] : [])].map(p => <a key={p} href={'#' + p} className={page === p ? 'on' : ''}>{p}</a>)}<button className="link" onClick={logout}>Log out</button></>
     : <><a href="#login">Log in</a><a href="#signup">Sign up</a></>}</nav>
     <main>{page === 'signup' ? <Auth signup key="s" /> : page === 'login' ? <Auth key="l" />
