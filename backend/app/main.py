@@ -1,4 +1,4 @@
-import asyncio, json, logging, os, time
+import asyncio, json, logging, os, re, time
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 from contextlib import asynccontextmanager
@@ -12,7 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select, func
 from .db import Base, engine, Session
-from .models import User, Order, ChatState, Restaurant, LoginEvent
+from .models import User, Order, ChatState, Restaurant, Dish, LoginEvent
 from . import agent, services as s
 from .mcp_server import build
 
@@ -230,30 +230,71 @@ class Profile(BaseModel):
 def profile_of(u):
     return {"email": u.email, **{k: getattr(u, k) for k in Profile.model_fields}}
 
+@app.get("/api/me")
+def me(user=Depends(current_user)):
+    """Who is logged in: display name (taken from the email), role and profile details."""
+    local = (user.email or "").split("@")[0]
+    name = re.sub(r"[._\-\d]+", " ", local).strip().title() or local or "Guest"
+    return {**profile_of(user), "name": name, "role": "admin" if is_admin(user) else "user"}
+
 @app.get("/api/admin/me")
 def admin_me(user=Depends(current_user)):
     return {"is_admin": is_admin(user)}
 
 @app.get("/api/admin/stats")
 def admin_stats(admin=Depends(admin_user), db=Depends(get_db)):
-    today = datetime.now(IST).date()
+    now = datetime.now(IST); today = now.date()
     days = [today - timedelta(days=i) for i in range(6, -1, -1)]
-    def key(ts): return datetime.fromtimestamp(ts, IST).date()
+    def day(ts): return datetime.fromtimestamp(ts, IST).date()
     since = datetime(days[0].year, days[0].month, days[0].day, tzinfo=IST).timestamp()
     events = db.execute(select(LoginEvent.user_id, LoginEvent.kind, LoginEvent.at).where(LoginEvent.at >= since)).all()
-    orders = db.execute(select(Order.status, Order.total, Order.created_at)).all()
-    def count(rows, d, kind=None):
-        return sum(1 for r in rows if key(r[-1]) == d and (kind is None or r[1] == kind))
-    active = lambda ds: len({e[0] for e in events if key(e[2]) in ds})
+    orders = [tuple(r) for r in db.execute(select(Order.id, Order.user_id, Order.status, Order.total,
+                                                  Order.created_at, Order.items).order_by(Order.id.desc())).all()]
+    users = [tuple(r) for r in db.execute(select(User.diet, User.city).where(User.email.is_not(None))).all()]
+    dish_ids = {i["dish_id"] for o in orders for i in o[5]}
+    info = {}
+    if dish_ids:
+        rows = db.execute(select(Dish.id, Restaurant.name, Restaurant.city, Restaurant.cuisine)
+                          .join(Restaurant, Restaurant.id == Dish.restaurant_id).where(Dish.id.in_(dish_ids))).all()
+        info = {r[0]: (r[1], r[2], r[3]) for r in rows}
+    base = lambda n: re.sub(r"\s*\((?:Combo|Large|Regular|Special)\)$", "", n)
+    dishes, places, cities, cuisines, hours = Counter(), Counter(), Counter(), Counter(), [0] * 24
+    for _, _, status, _, ts, items in orders:
+        hours[datetime.fromtimestamp(ts, IST).hour] += 1
+        if status == "CANCELLED":
+            continue
+        seen_places, seen_cities = set(), set()
+        for i in items:
+            dishes[base(i["name"])] += i["quantity"]
+            name, city, cuisine = info.get(i["dish_id"], (None, None, None))
+            if cuisine: cuisines[cuisine] += i["quantity"]
+            if name: seen_places.add(name)
+            if city: seen_cities.add(city)
+        places.update(seen_places); cities.update(seen_cities)
+    paid = [o for o in orders if o[2] != "CANCELLED"]
+    revenue = round(sum(o[3] for o in paid), 2)
+    per_user = Counter(o[1] for o in paid)
+    def top(counter, n=None): return [{"name": k, "value": v} for k, v in counter.most_common(n)]
+    def count(kind, d): return sum(1 for e in events if e[1] == kind and day(e[2]) == d)
+    active = lambda ds: len({e[0] for e in events if day(e[2]) in ds})
     return {
-        "total_users": db.scalar(select(func.count()).select_from(User).where(User.email.is_not(None))),
-        "today": {"logins": count(events, today, "login"), "signups": count(events, today, "signup"),
-                  "active_users": active({today}), "orders": sum(1 for o in orders if key(o[2]) == today)},
+        "total_users": len(users),
+        "today": {"logins": count("login", today), "signups": count("signup", today),
+                  "active_users": active({today}), "orders": sum(1 for o in orders if day(o[4]) == today)},
         "active_users_7d": active(set(days)),
-        "orders": {"total": len(orders), "revenue": round(sum(o[1] for o in orders if o[0] != "CANCELLED"), 2),
-                   "by_status": dict(Counter(o[0] for o in orders))},
-        "daily": [{"date": d.strftime("%d %b"), "logins": count(events, d, "login"), "signups": count(events, d, "signup"),
-                   "orders": sum(1 for o in orders if key(o[2]) == d)} for d in days],
+        "orders": {"total": len(orders), "revenue": revenue, "by_status": dict(Counter(o[2] for o in orders)),
+                   "live": sum(1 for o in orders if o[2] not in ("DELIVERED", "CANCELLED")),
+                   "avg_value": round(revenue / len(paid), 2) if paid else 0,
+                   "cancel_rate": round(100 * (len(orders) - len(paid)) / len(orders), 1) if orders else 0,
+                   "repeat_customers": sum(1 for v in per_user.values() if v >= 2)},
+        "daily": [{"date": d.strftime("%d %b"), "logins": count("login", d), "signups": count("signup", d),
+                   "orders": sum(1 for o in orders if day(o[4]) == d),
+                   "revenue": round(sum(o[3] for o in paid if day(o[4]) == d), 2)} for d in days],
+        "top_dishes": top(dishes, 5), "top_restaurants": top(places, 5), "by_city": top(cities),
+        "by_cuisine": top(cuisines), "by_hour": hours,
+        "users_by_diet": top(Counter(u[0] for u in users)), "users_by_city": top(Counter(u[1] or "Not set" for u in users)),
+        "recent_orders": [{"order_id": o[0], "status": o[2], "total": o[3], "time": datetime.fromtimestamp(o[4], IST).strftime("%d %b, %I:%M %p"),
+                           "items": ", ".join(f"{i['quantity']} × {i['name']}" for i in o[5])[:70]} for o in orders[:8]],
     }
 
 @app.get("/api/profile")
